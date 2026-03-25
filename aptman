@@ -1,0 +1,7 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# Aptman is a copy of the pacman wrapper but named `aptman` for convenience.
+# It behaves the same as the `pacman` script in this directory.
+
+sudo exec "$(dirname "$0")/pacman" "$@"

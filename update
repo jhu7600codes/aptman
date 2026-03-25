@@ -1,0 +1,25 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+hash -r
+
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+PACMAN_SRC="$SCRIPT_DIR/pacman"
+INSTALL_PATH="/usr/local/bin/aptman"
+SYMLINK_PATH="/usr/local/bin/pacman"
+
+if [ ! -f "$PACMAN_SRC" ]; then
+  echo "Error: pacman not found at $PACMAN_SRC"
+  exit 1
+fi
+
+echo "Removing existing installations..."
+sudo rm -f "$INSTALL_PATH" "$SYMLINK_PATH"
+
+echo "Installing pacman to $INSTALL_PATH..."
+sudo install -m 0755 "$PACMAN_SRC" "$INSTALL_PATH"
+
+echo "Creating symlink $SYMLINK_PATH -> $INSTALL_PATH..."
+sudo ln -s "$INSTALL_PATH" "$SYMLINK_PATH"
+
+echo "Done. Run 'aptman -Sy' or 'pacman -Sy' to test."

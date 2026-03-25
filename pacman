@@ -1,0 +1,430 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+export DEBIAN_FRONTEND=noninteractive
+export APT_LISTCHANGES_FRONTEND=none
+TIMEOUT_SECONDS=300
+
+spinner() {
+  # $1 = pid
+  pid=$1
+  printf ""
+  while kill -0 "$pid" 2>/dev/null; do
+    printf "."
+    sleep 0.5
+  done
+}
+
+run_silent_and_spinner() {
+  # $1.. = command; uses `timeout` to avoid endless hangs
+  timeout "${TIMEOUT_SECONDS}s" "$@" > /dev/null 2>&1 &
+  pid=$!
+  spinner "$pid"
+  wait "$pid"
+  rc=$?
+  if [ $rc -eq 124 ]; then
+    # timeout exit code from GNU timeout
+    return 124
+  fi
+  return $rc
+}
+
+
+list_install_candidates() {
+  # simulate install and extract package names
+  # prints one package name per line
+  apt-get -s install "$@" 2>/dev/null | awk '/^Inst/ {print $2}' | sed 's/\[.*\]$//'
+}
+
+list_remove_candidates() {
+  apt-get -s purge "$@" 2>/dev/null | awk '/^(Remv|Purg) / {print $2}'
+}
+
+run_install_with_progress() {
+  local pkgnames="$1"
+  shift
+
+  local bar_width=30
+  local start_time=$(date +%s)
+  local line_count=0
+
+  for pkg in $pkgnames; do
+    line_count=$((line_count + 1))
+  done
+
+  "$@" > /dev/null 2>&1 &
+  local cmd_pid=$!
+
+  while kill -0 $cmd_pid 2>/dev/null; do
+    local elapsed=$(($(date +%s) - start_time))
+    local filled=$((elapsed * bar_width / 5))
+    [ $filled -gt $bar_width ] && filled=$bar_width
+    local empty=$((bar_width - filled))
+    local bar=$(printf '%*s' "$filled" '' | tr ' ' '#')
+    local bar_empty=$(printf '%*s' "$empty" '' | tr ' ' ' ')
+
+    local idx=0
+    for pkg in $pkgnames; do
+      local pct=$((idx * 100 / line_count + (elapsed * 100 / 5) % 100))
+      [ $pct -gt 100 ] && pct=100
+      printf "\r%-25s %10s %3s%% [%s%s]  " "$pkg" "" "$pct" "$bar" "$bar_empty"
+      idx=$((idx + 1))
+    done
+    sleep 0.3
+  done
+
+  wait $cmd_pid 2>/dev/null
+  local rc=$?
+
+  local bar=$(printf '%*s' "$bar_width" '' | tr ' ' '#')
+  for pkg in $pkgnames; do
+    printf "\r%-25s %10s %3s%% [%s]  \n" "$pkg" "" "100" "$bar"
+  done
+
+  if [ $rc -eq 124 ]; then
+    return 124
+  fi
+  return 0
+}
+
+run_remove_with_progress() {
+  local pkgnames="$1"
+  shift
+
+  local bar_width=30
+  local start_time=$(date +%s)
+  local line_count=0
+
+  for pkg in $pkgnames; do
+    line_count=$((line_count + 1))
+  done
+
+  "$@" > /dev/null 2>&1 &
+  local cmd_pid=$!
+
+  while kill -0 $cmd_pid 2>/dev/null; do
+    local elapsed=$(($(date +%s) - start_time))
+    local filled=$((elapsed * bar_width / 5))
+    [ $filled -gt $bar_width ] && filled=$bar_width
+    local empty=$((bar_width - filled))
+    local bar=$(printf '%*s' "$filled" '' | tr ' ' '#')
+    local bar_empty=$(printf '%*s' "$empty" '' | tr ' ' ' ')
+
+    local idx=0
+    for pkg in $pkgnames; do
+      local pct=$((idx * 100 / line_count + (elapsed * 100 / 5) % 100))
+      [ $pct -gt 100 ] && pct=100
+      printf "\r%-25s %10s %3s%% [%s%s]  " "$pkg" "" "$pct" "$bar" "$bar_empty"
+      idx=$((idx + 1))
+    done
+    sleep 0.3
+  done
+
+  wait $cmd_pid 2>/dev/null
+  local rc=$?
+
+  local bar=$(printf '%*s' "$bar_width" '' | tr ' ' '#')
+  for pkg in $pkgnames; do
+    printf "\r%-25s %10s %3s%% [%s]  \n" "$pkg" "" "100" "$bar"
+  done
+
+  if [ $rc -eq 124 ]; then
+    return 124
+  fi
+  return 0
+}
+
+run_update_with_progress() {
+  local bar_width=30
+  local start_time=$(date +%s)
+
+  "$@" > /dev/null 2>&1 &
+  local cmd_pid=$!
+
+  while kill -0 $cmd_pid 2>/dev/null; do
+    local elapsed=$(($(date +%s) - start_time))
+    local filled=$((elapsed * bar_width / 5))
+    [ $filled -gt $bar_width ] && filled=$bar_width
+    local empty=$((bar_width - filled))
+    local bar=$(printf '%*s' "$filled" '' | tr ' ' '#')
+    local bar_empty=$(printf '%*s' "$empty" '' | tr ' ' ' ')
+    local pct=$((elapsed * 100 / 30))
+    [ $pct -gt 100 ] && pct=100
+    printf "\r%-25s %10s %3s%% [%s%s]  " "updating" "" "$pct" "$bar" "$bar_empty"
+    sleep 0.3
+  done
+
+  wait $cmd_pid 2>/dev/null
+  local rc=$?
+
+  local bar=$(printf '%*s' "$bar_width" '' | tr ' ' '#')
+  printf "\r%-25s %10s %3s%% [%s]  \n" "updating" "" "100" "$bar"
+
+  if [ $rc -eq 124 ]; then
+    return 124
+  fi
+  return 0
+}
+
+run_upgrade_with_progress() {
+  local pkgnames="$1"
+  shift
+
+  local bar_width=30
+  local start_time=$(date +%s)
+  local line_count=0
+
+  for pkg in $pkgnames; do
+    line_count=$((line_count + 1))
+  done
+
+  [ $line_count -eq 0 ] && line_count=1
+
+  "$@" > /dev/null 2>&1 &
+  local cmd_pid=$!
+
+  while kill -0 $cmd_pid 2>/dev/null; do
+    local elapsed=$(($(date +%s) - start_time))
+    local filled=$((elapsed * bar_width / 5))
+    [ $filled -gt $bar_width ] && filled=$bar_width
+    local empty=$((bar_width - filled))
+    local bar=$(printf '%*s' "$filled" '' | tr ' ' '#')
+    local bar_empty=$(printf '%*s' "$empty" '' | tr ' ' ' ')
+
+    local idx=0
+    for pkg in $pkgnames; do
+      local pct=$((idx * 100 / line_count + (elapsed * 100 / 5) % 100))
+      [ $pct -gt 100 ] && pct=100
+      printf "\r%-25s %10s %3s%% [%s%s]  " "$pkg" "" "$pct" "$bar" "$bar_empty"
+      idx=$((idx + 1))
+    done
+    sleep 0.3
+  done
+
+  wait $cmd_pid 2>/dev/null
+  local rc=$?
+
+  local bar=$(printf '%*s' "$bar_width" '' | tr ' ' '#')
+  for pkg in $pkgnames; do
+    printf "\r%-25s %10s %3s%% [%s]  \n" "$pkg" "" "100" "$bar"
+  done
+
+  if [ $rc -eq 124 ]; then
+    return 124
+  fi
+  return 0
+}
+
+search_packages() {
+  # print just name and short description
+  apt-cache search "$1" 2>/dev/null | sed -E 's/ - / - /'
+}
+
+show_info() {
+  # compact package info
+  pkg="$1"
+  apt-cache show "$pkg" 2>/dev/null | awk '
+    /^Package:/ {print "Package: " $2}
+    /^Version:/ {print "Version: " $2}
+    /^Installed-Size:/ {print "Installed-Size: " $2}
+    /^Maintainer:/ {print "Maintainer: " substr($0, index($0,$2))}
+    /^Depends:/ {print "Depends: " substr($0, index($0,$2))}
+    /^Description:$/ {desc=1; next}
+    desc && NF {print "Description: " $0; desc=0}
+  '
+}
+
+usage() {
+  cat <<EOF
+Usage: pacman -Sy | -Syu | -S pkg... | -R pkg... | -AR | -F | -Ss pattern | -Qi pkg
+This wrapper hides apt output and formats results like pacman.
+EOF
+}
+
+if [ "$#" -eq 0 ]; then
+  usage
+  exit 1
+fi
+
+case "$1" in
+  -Sy)
+    printf "synchronizing package databases..."
+    read -r -p ":: Proceed with update? [Y/n] " ans
+    ans=${ans:-Y}
+    if [[ "$ans" =~ ^[Yy] ]]; then
+      if run_update_with_progress apt-get -o Acquire::Retries=2 update -qq; then
+        :
+      else
+        printf " x\n"
+        exit 1
+      fi
+    else
+      printf "aborted\n"
+    fi
+    ;;
+  -Syu)
+    printf "synchronizing package databases..."
+    if run_update_with_progress apt-get -o Acquire::Retries=2 update -qq; then
+      :
+    else
+      printf " x\n"
+      exit 1
+    fi
+    printf "starting full system upgrade..."
+    upgradepkgs=$(apt-get -s dist-upgrade 2>/dev/null | awk '/^Inst/ {print $2}')
+    if [ -z "$upgradepkgs" ]; then
+      upgradepkgs="upgrading"
+    fi
+    read -r -p ":: Proceed with upgrade? [Y/n] " ans
+    ans=${ans:-Y}
+    if [[ "$ans" =~ ^[Yy] ]]; then
+      if run_upgrade_with_progress "$upgradepkgs" apt-get -o Acquire::Retries=2 -y full-upgrade; then
+        :
+      else
+        printf " x\n"
+        exit 1
+      fi
+    else
+      printf "aborted\n"
+    fi
+    ;;
+
+  -S)
+    shift
+    if [ "$#" -eq 0 ]; then
+      usage
+      exit 1
+    fi
+    printf "resolving dependencies..."
+    deps=$(list_install_candidates "$@" || true)
+    printf " ✓\n"
+    printf "looking for conflicting packages...\n"
+    # Show package list compactly
+    pkgs=($@)
+    # combine parsed deps with requested packages (de-dup)
+    allpkgs=()
+    for p in "${pkgs[@]}"; do allpkgs+=("$p"); done
+    while read -r p; do
+      case " ${allpkgs[*]} " in
+        *" $p "*) ;;
+        *) allpkgs+=("$p");;
+      esac
+    done <<< "$deps"
+    printf "Packages (%d): " "${#allpkgs[@]}"
+    for p in "${allpkgs[@]}"; do printf "%s " "$p"; done
+    printf "\n\n"
+    read -r -p ":: Proceed with installation? [Y/n] " ans
+    ans=${ans:-Y}
+    if [[ "$ans" =~ ^[Yy] ]]; then
+      pkglist=""
+      for p in "${allpkgs[@]}"; do pkglist="$pkglist $p"; done
+      run_install_with_progress "$pkglist" apt-get -o Dpkg::Options::="--force-confdef" -o Dpkg::Options::="--force-confold" -o Acquire::Retries=2 -y install "${allpkgs[@]}"
+    else
+      printf "aborted\n"
+    fi
+    ;;
+
+  -R)
+    shift
+    if [ "$#" -eq 0 ]; then
+      usage
+      exit 1
+    fi
+    printf "checking dependencies...\n"
+    rem=$(list_remove_candidates "$@" || true)
+    removed=()
+    while read -r p; do removed+=("$p"); done <<< "$rem"
+    if [ ${#removed[@]} -eq 0 ]; then
+      removed=("$@")
+    fi
+    printf "Packages (%d): " "${#removed[@]}"
+    for p in "${removed[@]}"; do printf "%s " "$p"; done
+    printf "\n\n"
+    read -r -p ":: Proceed with removal? [Y/n] " ans
+    ans=${ans:-Y}
+    if [[ "$ans" =~ ^[Yy] ]]; then
+      pkglist=""
+      for p in "${removed[@]}"; do pkglist="$pkglist $p"; done
+      if run_remove_with_progress "$pkglist" apt-get -o Dpkg::Options::="--force-confdef" -o Dpkg::Options::="--force-confold" -o Acquire::Retries=2 -y purge "${removed[@]}"; then
+        :
+      else
+        printf " failed\n"
+        exit 1
+      fi
+    else
+      printf "aborted\n"
+    fi
+    ;;
+
+  -AR)
+    printf "checking for unused packages...\n"
+    printf "Packages (autoremove): "
+    autorem=$(apt-get -s autoremove 2>/dev/null | awk '/^(Remv|Purg) / {print $2}')
+    if [ -z "$autorem" ]; then
+      printf "none\n"
+      exit 0
+    fi
+    echo "$autorem"
+    printf "\n"
+    read -r -p ":: Proceed with autoremove? [Y/n] " ans
+    ans=${ans:-Y}
+    if [[ "$ans" =~ ^[Yy] ]]; then
+      if run_remove_with_progress "$autorem" apt-get -y autoremove; then
+        :
+      else
+        printf " failed\n"
+        exit 1
+      fi
+    else
+      printf "aborted\n"
+    fi
+    ;;
+
+  -F)
+    printf "checking for broken packages...\n"
+    broken=$(apt-get -s -f install 2>/dev/null | awk '/^(Inst|Remv|Purg) / {print $2}')
+    if [ -z "$broken" ]; then
+      printf "no broken packages found\n"
+      exit 0
+    fi
+    printf "Packages to fix (%d): " $(echo "$broken" | wc -l)
+    echo "$broken"
+    printf "\n"
+    read -r -p ":: Proceed with fix? [Y/n] " ans
+    ans=${ans:-Y}
+    if [[ "$ans" =~ ^[Yy] ]]; then
+      if run_install_with_progress "$broken" apt-get -o Dpkg::Options::="--force-confdef" -o Dpkg::Options::="--force-confold" -o Acquire::Retries=2 -y -f install; then
+        :
+      else
+        printf " failed\n"
+        exit 1
+      fi
+    else
+      printf "aborted\n"
+    fi
+    ;;
+
+  -Ss)
+    shift
+    if [ "$#" -eq 0 ]; then
+      usage
+      exit 1
+    fi
+    # show clean name - description lines only
+    search_packages "$1" | sed 's/^[[:space:]]*//'
+    ;;
+
+  -Qi)
+    shift
+    if [ "$#" -eq 0 ]; then
+      usage
+      exit 1
+    fi
+    show_info "$1"
+    ;;
+
+  *)
+    usage
+    exit 1
+    ;;
+esac

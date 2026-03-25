@@ -1,4 +1,4 @@
-aptman / pacman-like wrapper for Debian/Ubuntu
+aptman - a wrapper for Debian/Ubuntu's package manager apt
 
 Overview
 - This small Bash wrapper provides a `pacman`-style CLI that hides all `apt` output
@@ -6,6 +6,14 @@ Overview
 - Features fancy progress bars showing package names, speed, and percentage with hashtag bars.
 
 Install
+- clone the repo
+
+  git clone https://github.com/jhu7600codes/aptman.git
+
+- as i like to call it "Hrshmod" the update script
+  
+  chmod +x update
+
 - Run the `update` script (requires sudo):
 
   sudo ./update
@@ -40,4 +48,4 @@ Notes & limitations
   to prevent leakage. Only the wrapper's own formatted messages are printed.
 
 License
-- Use and modify as you like.
+- GNU GPL.
